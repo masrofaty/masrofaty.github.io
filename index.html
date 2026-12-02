@@ -375,8 +375,10 @@ function dueTag(dd){
 }
 
 /* ---------- الترحيل ---------- */
-const carryOf=ym=>{const c=S.carry[ym];return c?(+c.amt||0):0};
-const decided=ym=>!!S.carry[ym];
+const firstYM=()=>{let m=null;S.tx.forEach(t=>{if(t.date){const k=t.date.slice(0,7);if(!m||k<m)m=k}});Object.keys(S.carry||{}).forEach(k=>{if(!m||k<m)m=k});return m};
+const isAuto=ym=>!!S.autoCarry&&!S.carry[ym]&&ym<=curYM()&&(()=>{const f=firstYM();return f&&ymAdd(ym,-1)>=f})();
+const carryOf=ym=>{const c=S.carry[ym];if(c)return +c.amt||0;if(isAuto(ym))return Math.round(balOf(ymAdd(ym,-1))*100)/100;return 0};
+const decided=ym=>!!S.carry[ym]||isAuto(ym);
 function balOf(ym){const t=txIn(ym);return carryOf(ym)+sum(t.filter(x=>x.type==='inc'),x=>x.amount)-sum(t.filter(x=>x.type==='exp'),x=>x.amount)}
 const hasActivity=ym=>txIn(ym).length>0||decided(ym);
 const mName=ym=>MONTHS[+ym.slice(5)-1];
@@ -427,6 +429,9 @@ async function settingsSheet(){
       <button class="btn block" data-act="expCopy">📋 نسخ كود بياناتي</button>
       ${dl?'<button class="btn block sec" style="margin-top:8px" data-act="expFile">⬇️ تنزيل نسخة احتياطية (ملف)</button>':''}
       ${navigator.share?'<button class="btn block sec" style="margin-top:8px" data-act="expShare">📤 شارك نسخة احتياطية (Drive / Gmail / واتساب)</button>':''}</div>
+    <div class="card" style="margin-bottom:10px"><h2>🔁 ترحيل الرصيد</h2>
+      <label class="chkrow" style="margin:0"><input type="checkbox" id="autoCarry" ${S.autoCarry?'checked':''} onchange="S.autoCarry=this.checked;save();toast(this.checked?'✓ الرصيد هيترحّل لوحده كل شهر':'الترحيل التلقائي اتقفل')">
+      <span>رحّل الرصيد لوحده كل شهر<small>رصيد آخر الشهر (موجب أو سالب) ينزل في أول الشهر اللي بعده من غير ما يسألك. وتقدر تغيّر أي شهر بإيدك من "تغيير" تحت الرصيد.</small></span></label></div>
     <div class="card"><h2>📥 استيراد بيانات</h2>
       <div class="f"><textarea id="impTxt" rows="4" placeholder="الزق كود البيانات هنا"></textarea></div>
       <div class="f"><label>أو اختار ملف نسخة احتياطية</label><input id="impFile" type="file" accept=".json,.txt,application/json,text/plain"></div>
@@ -527,7 +532,7 @@ function vHome(){
         <div class="ct"><span class="l">${mName(ym)}</span><span class="i">${M(inc)}</span><span class="e">${M(exp)}</span></div></div>
     </div>
     <button class="balbar ${left<0?'neg':''}" data-act="carryEdit" data-ym="${ym}"><small>الرصيد</small>${M(left)}</button>
-    ${decided(ym)&&S.carry[ym].debt?`<div class="note tap" data-act="carryEdit" data-ym="${ym}">عجز ${mName(pv)} اتحوّل لالتزام بتسدّده · <span style="color:var(--pri);font-weight:700">تغيير</span></div>`:decided(ym)?`<div class="note tap" data-act="carryEdit" data-ym="${ym}">${carry?'منهم '+sM(carry)+' مرحّل من '+mName(pv):'مترحّلش رصيد من '+mName(pv)} · <span style="color:var(--pri);font-weight:700">تغيير</span></div>`
+    ${S.carry[ym]&&S.carry[ym].debt?`<div class="note tap" data-act="carryEdit" data-ym="${ym}">عجز ${mName(pv)} اتحوّل لالتزام بتسدّده · <span style="color:var(--pri);font-weight:700">تغيير</span></div>`:decided(ym)?`<div class="note tap" data-act="carryEdit" data-ym="${ym}">${carry?'منهم '+sM(carry)+' مرحّل من '+mName(pv):'مترحّلش رصيد من '+mName(pv)} · <span style="color:var(--pri);font-weight:700">تغيير</span></div>`
       :(!showAsk?`<div class="note tap" data-act="carryEdit" data-ym="${ym}" style="color:var(--pri);font-weight:700">+ ضيف رصيد مرحّل من ${mName(pv)}</div>`:'')}
     <div class="bigbtns">
       <button class="bigbtn m" data-act="addTx" data-type="exp"><i>−</i>مصروف</button>
@@ -1267,11 +1272,15 @@ const A={
     if(m==='debt'){
       const v=num($('cAmt').value),a=v>0?v:(full<0?-full:0);if(!(a>0))return err('اكتب مبلغ العجز');
       let d=old&&S.debts.find(x=>x.id===old);
-      if(d)d.amount=Math.round(a*100)/100;else{d={id:uid(),name:'عجز مرحّل من '+ymLabel(ymAdd(ym,-1)),amount:Math.round(a*100)/100,start:ym,src:'carry'};S.debts.push(d)}
+      if(d)d.amount=Math.round(a*100)/100;else{const nm='عجز مرحّل من '+ymLabel(ymAdd(ym,-1));
+        d=S.debts.find(x=>x.name===nm&&x.start===ym);
+        if(d)d.amount=Math.round(a*100)/100;else{d={id:uid(),name:nm,amount:Math.round(a*100)/100,start:ym,src:'carry'};S.debts.push(d)}
+        let n=0;S.tx.forEach(t=>{if(!t.link&&t.type==='exp'&&t.cat==='سداد عجز'&&t.note===nm){t.link={id:d.id,ym:t.date.slice(0,7),d:1};n++}});
+        if(n)setTimeout(()=>toast('✓ رجّعت '+D(n)+' دفعة سداد قديمة للالتزام'),900)}
       ensureCat(S.cats,'سداد عجز');
       S.carry[ym]={amt:0,full:Math.round(full*100)/100,debt:d.id};closeSheet();save();toast('✓ العجز بقى التزام '+M(a));return;
     }
-    if(old)removeDebt(old);
+
     S.carry[ym]={amt:Math.round(amt*100)/100,full:Math.round(full*100)/100};
     closeSheet();save();toast(amt?'✓ اترحّل '+sM(amt):'تمام، مترحّلش حاجة');
   },
