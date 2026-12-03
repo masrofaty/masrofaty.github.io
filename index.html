@@ -741,7 +741,7 @@ function vRep(){
     h+=`<div class="card"><h2>شهر بشهر</h2><table class="tbl"><thead><tr><th>الشهر</th><th class="n">الدخل</th><th class="n">المصروف</th><th class="n">الصافي</th></tr></thead><tbody>`+
     R.months.map(m=>`<tr><td>${ymLabel(m.m)}</td><td class="n" style="color:var(--inc)">${N(m.inc)}</td><td class="n" style="color:var(--red)">${N(m.exp)}</td><td class="n ${m.inc-m.exp<0?'neg':'pos'}">${N(m.inc-m.exp)}</td></tr>`).join('')+`</tbody></table></div>`;
   }
-  if(R.incRows.length)h+=`<div class="card"><h2>الدخل حسب المصدر</h2><table class="tbl"><tbody>`+R.incRows.map(([c,o])=>`<tr><td>${esc(c)}</td><td class="n">${M(o.v)}</td></tr>`).join('')+`</tbody></table></div>`;
+  if(R.incRows.length)h+=`<div class="card"><h2>الدخل حسب المصدر<span class="sub">دوس على المصدر للتفاصيل</span></h2><table class="tbl"><tbody>`+R.incRows.map(([c,o])=>`<tr class="tap" data-act="catDetail" data-c="${esc(c)}" data-ty="inc"><td><b>${meta('inc',c).i} ${esc(c)}</b><div style="font-size:11px;color:var(--mute)">${D(o.n)} حركة</div></td><td class="n" style="color:var(--inc);font-weight:700">${M(o.v)} ›</td></tr>`).join('')+`</tbody></table></div>`;
   h+=`<div class="actions"><button class="btn sec" data-act="catMgr">⚙️ إدارة البنود</button><button class="btn sec" data-act="copyRep">📋 نسخ كنص</button></div>
     <button class="btn block" style="margin-top:8px" data-act="pdfReport">📄 تقرير PDF</button>`;
   return h;
@@ -753,14 +753,16 @@ function repText(){
   if(R.n>1){t+=`\nشهر بشهر:\n`;R.months.forEach(m=>t+=`- ${ymLabel(m.m)}: دخل ${M(m.inc)} / مصروف ${M(m.exp)}\n`)}
   return t;
 }
-function catDetail(c){
-  const[a,b]=repRange();const list=txRange(a,b).filter(t=>t.type==='exp'&&(t.cat||'أخرى')===c).sort((x,y)=>x.date<y.date?1:-1);
-  const ms=[];for(let k=5;k>=0;k--){const m=ymAdd(b,-k);ms.push({m,v:sum(txIn(m).filter(t=>t.type==='exp'&&(t.cat||'أخرى')===c),t=>t.amount)})}
+function catDetail(c,ty){
+  ty=ty||'exp';const inc=ty==='inc';
+  const[a,b]=repRange();const list=txRange(a,b).filter(t=>t.type===ty&&(t.cat||'أخرى')===c).sort((x,y)=>x.date<y.date?1:-1);
+  const ms=[];for(let k=5;k>=0;k--){const m=ymAdd(b,-k);ms.push({m,v:sum(txIn(m).filter(t=>t.type===ty&&(t.cat||'أخرى')===c),t=>t.amount)})}
   const mx=Math.max(1,...ms.map(x=>x.v));
-  openSheet(head(esc(c))+`<div class="pill p-exp" style="margin-bottom:10px"><span>${rangeLabel(a,b)}</span><b>${M(sum(list,t=>t.amount))}</b></div>
+  openSheet(head(esc(c))+`<div class="pill ${inc?'p-inc':'p-exp'}" style="margin-bottom:10px"><span>${rangeLabel(a,b)}</span><b>${M(sum(list,t=>t.amount))}</b></div>
     <div class="s" style="font-size:12px;color:var(--mute)">آخر ٦ شهور</div>
     <div class="mbar">${ms.map(x=>`<div class="${x.m>=a&&x.m<=b?'cur':''}"><span>${x.v?N(x.v):''}</span><i style="height:${x.v/mx*70}px"></i>${MONTHS[+x.m.slice(5)-1].slice(0,3)}</div>`).join('')}</div>
-    ${list.length?list.map(t=>`<div class="row tap" data-act="editTx" data-id="${t.id}"><div class="grow"><div class="t">${esc(t.note||t.cat)}</div><div class="s">${dayName(t.date)} ${dLabel(t.date)}</div></div><div class="amt neg">${M(t.amount)}</div></div>`).join(''):'<div class="empty">مفيش تسجيلات.</div>'}`);
+    ${list.length?list.map(t=>`<div class="row tap" data-act="editTx" data-id="${t.id}"><div class="grow"><div class="t">${esc(t.note||t.cat)}</div><div class="s">${dayName(t.date)} ${dLabel(t.date)}</div></div><div class="amt ${inc?'pos':'neg'}">${M(t.amount)}</div></div>`).join(''):'<div class="empty">مفيش تسجيلات.</div>'}
+    ${list.length?'<div class="note">دوس على أي حركة عشان تعدّلها أو تضيف ملاحظة أو تمسحها.</div>':''}`);
 }
 let mgrType='exp',pickState={};
 function iconPick(type,name){
@@ -799,7 +801,7 @@ function catMgr(){
 }
 const A_EXTRA={
   rp:e=>{UI.rp=e.dataset.p;if(UI.rp==='c'&&!UI.rFrom){UI.rFrom=ymAdd(UI.ym,-2);UI.rTo=UI.ym}render()},
-  catDetail:e=>catDetail(e.dataset.c),
+  catDetail:e=>catDetail(e.dataset.c,e.dataset.ty),
   catMgr:()=>catMgr(),
   mgrType:e=>{mgrType=e.dataset.type;catMgr()},
   mgrAdd:()=>{const L=mgrType==='inc'?S.incats:S.cats,v=$('mgrNew').value.trim();if(!v)return err('اكتب اسم البند');if(L.includes(v))return err('البند ده موجود');
